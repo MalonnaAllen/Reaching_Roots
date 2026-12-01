@@ -164,14 +164,37 @@
         <p class="eyebrow">Event Planning</p>
         <h2>Set the Event Schedule</h2>
         <p>
-          Choose a month. Suggestions avoid unavailable dates and balance travel
-          for participants.
+          Choose a month for suggestions, or enter any date manually. Suggested
+          dates avoid unavailable dates and balance travel for participants.
         </p>
         <label class="field-group" for="schedule-month">
           Month
-          <input id="schedule-month" name="month" type="month" required />
+          <input id="schedule-month" name="month" type="month" />
         </label>
+        <label class="field-group" for="schedule-manual-date">
+          Or choose any date
+          <input id="schedule-manual-date" name="manualEventDate" type="date" />
+        </label>
+        <p class="schedule-help">
+          Manual dates may overlap with a participant’s unavailable date. If
+          there is a conflict, you’ll see a warning and can choose to save
+          anyway.
+        </p>
         <div id="schedule-suggestions"></div>
+        <p
+          class="form-status schedule-warning"
+          id="schedule-overlap-warning"
+          role="alert"
+          hidden
+        ></p>
+        <button
+          class="submit-button"
+          id="schedule-override-button"
+          type="button"
+          hidden
+        >
+          Override and Save Schedule
+        </button>
         <p class="form-status" id="schedule-status" role="status"></p>
         <button class="submit-button" type="submit">Save Schedule</button>
       </form>

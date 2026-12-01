@@ -6,7 +6,15 @@ const enrollDialog = document.querySelector("#enroll-dialog");
 const createDialog = document.querySelector("#create-dialog");
 const scheduleDialog = document.querySelector("#schedule-dialog");
 const scheduleForm = document.querySelector("#schedule-form");
+const scheduleMonth = document.querySelector("#schedule-month");
 const scheduleSuggestions = document.querySelector("#schedule-suggestions");
+const scheduleManualDate = document.querySelector("#schedule-manual-date");
+const scheduleOverlapWarning = document.querySelector(
+  "#schedule-overlap-warning",
+);
+const scheduleOverrideButton = document.querySelector(
+  "#schedule-override-button",
+);
 const eventList = document.querySelector("#event-list");
 const eventCount = document.querySelector("#event-count");
 const emptyState = document.querySelector("#empty-state");
@@ -20,6 +28,7 @@ const availabilityStatus = document.querySelector("#availability-status");
 const userId = window.localStorage.getItem("reachingRootsUserId");
 let events = [];
 let schedulingEventId = null;
+let pendingScheduleOverride = null;
 let unavailableDates = [];
 
 function openDialog(dialog) {
@@ -120,7 +129,7 @@ function renderSuggestions(suggestions) {
           .map(
             (date) =>
               `<label>
-                <input type="radio" name="eventDate" value="${escapeHtml(date.date)}" required />
+                <input type="radio" name="eventDate" value="${escapeHtml(date.date)}" />
                 <span>
                   <strong>${escapeHtml(date.date)}</strong>
                   <small>${escapeHtml(date.explanation)}</small>
@@ -150,8 +159,51 @@ function renderSuggestions(suggestions) {
   `;
 }
 
+function clearScheduleOverride() {
+  pendingScheduleOverride = null;
+  scheduleOverlapWarning.textContent = "";
+  scheduleOverlapWarning.hidden = true;
+  scheduleOverrideButton.hidden = true;
+}
+
+async function saveSchedule(schedule, overrideUnavailable = false) {
+  const scheduleStatus = document.querySelector("#schedule-status");
+  scheduleStatus.textContent = "";
+  try {
+    const response = await fetch(`/api/events/${schedulingEventId}/schedule`, {
+      method: "PATCH",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({
+        userId,
+        ...schedule,
+        overrideUnavailable,
+      }),
+    });
+    const result = await response.json();
+    if (
+      response.status === 409 &&
+      result.code === "UNAVAILABLE_DATE_CONFLICT" &&
+      !overrideUnavailable
+    ) {
+      pendingScheduleOverride = schedule;
+      scheduleOverlapWarning.textContent = `${result.error} You can save anyway if you accept the conflict.`;
+      scheduleOverlapWarning.hidden = false;
+      scheduleOverrideButton.hidden = false;
+      return;
+    }
+    if (!response.ok) {
+      throw new Error(result.error || "Unable to update the event schedule.");
+    }
+    clearScheduleOverride();
+    scheduleDialog.close();
+    await loadEvents();
+  } catch (error) {
+    scheduleStatus.textContent = error.message;
+  }
+}
+
 async function loadSuggestions() {
-  const month = document.querySelector("#schedule-month").value;
+  const month = scheduleMonth.value || scheduleManualDate.value.slice(0, 7);
   if (!schedulingEventId || !month) return;
   scheduleSuggestions.replaceChildren();
   try {
@@ -377,7 +429,10 @@ eventList.addEventListener("click", async (event) => {
   if (scheduleButton) {
     schedulingEventId = scheduleButton.dataset.scheduleEvent;
     document.querySelector("#schedule-status").textContent = "";
+    scheduleManualDate.value = "";
+    clearScheduleOverride();
     scheduleSuggestions.replaceChildren();
+    if (scheduleMonth.value) loadSuggestions();
     openDialog(scheduleDialog);
     return;
   }
@@ -397,31 +452,60 @@ eventList.addEventListener("click", async (event) => {
   }
 });
 
-document
-  .querySelector("#schedule-month")
-  .addEventListener("change", loadSuggestions);
+scheduleMonth.addEventListener("change", loadSuggestions);
+
+scheduleForm.addEventListener("input", clearScheduleOverride);
+scheduleForm.addEventListener("change", clearScheduleOverride);
+
+scheduleManualDate.addEventListener("input", () => {
+  if (scheduleManualDate.value) {
+    scheduleSuggestions
+      .querySelectorAll('input[name="eventDate"]')
+      .forEach((input) => {
+        input.checked = false;
+      });
+  }
+});
+
+scheduleManualDate.addEventListener("change", () => {
+  if (!scheduleMonth.value) loadSuggestions();
+});
+
+scheduleSuggestions.addEventListener("change", (event) => {
+  if (event.target.matches('input[name="eventDate"]')) {
+    scheduleManualDate.value = "";
+  }
+});
 
 scheduleForm.addEventListener("submit", async (event) => {
   event.preventDefault();
+  const scheduleStatus = document.querySelector("#schedule-status");
+  scheduleStatus.textContent = "";
   const form = event.currentTarget;
   const formData = new FormData(form);
-  try {
-    await fetch(`/api/events/${schedulingEventId}/schedule`, {
-      method: "PATCH",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({
-        userId,
-        eventDate: formData.get("eventDate"),
-        locationId: formData.get("locationId"),
-      }),
-    }).then((response) =>
-      readJsonResponse(response, "Unable to update the event schedule."),
-    );
-    scheduleDialog.close();
-    await loadEvents();
-  } catch (error) {
-    document.querySelector("#schedule-status").textContent = error.message;
+  const suggestedDate = formData.get("eventDate");
+  const eventDate =
+    scheduleManualDate.value ||
+    (typeof suggestedDate === "string" ? suggestedDate : "");
+  const locationId = formData.get("locationId");
+  if (!eventDate) {
+    scheduleStatus.textContent =
+      "Choose a suggested date or enter a manual date.";
+    return;
   }
+  if (typeof locationId !== "string" || !locationId) {
+    scheduleStatus.textContent = "Choose a suggested location.";
+    return;
+  }
+  clearScheduleOverride();
+  await saveSchedule({eventDate, locationId});
+});
+
+scheduleOverrideButton.addEventListener("click", async () => {
+  if (!pendingScheduleOverride) return;
+  const schedule = pendingScheduleOverride;
+  clearScheduleOverride();
+  await saveSchedule(schedule, true);
 });
 
 loadUserProfile();

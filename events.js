@@ -58,6 +58,14 @@ function dateValueToString(value) {
   return String(value).slice(0, 10);
 }
 
+function isValidEventDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return (
+    !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+  );
+}
+
 function displayCityName(city) {
   return city.replace(/\s+(city|town|village)$/, "");
 }
@@ -177,12 +185,8 @@ async function updateEventSchedule(req, res, next) {
   const eventDate =
     typeof req.body.eventDate === "string" ? req.body.eventDate : "";
   const locationId = parseUserId(req.body.locationId);
-  if (
-    !eventId ||
-    !userId ||
-    !/^\d{4}-\d{2}-\d{2}$/.test(eventDate) ||
-    !locationId
-  ) {
+  const overrideUnavailable = req.body.overrideUnavailable === true;
+  if (!eventId || !userId || !isValidEventDate(eventDate) || !locationId) {
     res.status(400).json({error: "A valid date and location are required."});
     return;
   }
@@ -195,17 +199,19 @@ async function updateEventSchedule(req, res, next) {
       return;
     }
     const [conflicts] = await pool.execute(
-      `SELECT 1
+      `SELECT COUNT(DISTINCT ua.user_id) AS conflictCount
        FROM event_participants ep
-       JOIN users u ON u.id = ep.user_id
-       WHERE ep.event_id = ? AND u.UNAVAILABLE = ?
-       LIMIT 1`,
+       JOIN user_unavailability ua ON ua.user_id = ep.user_id
+       WHERE ep.event_id = ? AND ua.unavailable_date = ?`,
       [eventId, eventDate],
     );
-    if (conflicts.length) {
-      res
-        .status(409)
-        .json({error: "That date overlaps an attendee's unavailable date."});
+    const conflictCount = Number(conflicts[0].conflictCount);
+    if (conflictCount > 0 && !overrideUnavailable) {
+      res.status(409).json({
+        code: "UNAVAILABLE_DATE_CONFLICT",
+        conflictCount,
+        error: `This date overlaps ${conflictCount} participant${conflictCount === 1 ? "'s" : "s'"} unavailable date${conflictCount === 1 ? "" : "s"}.`,
+      });
       return;
     }
     const [locations] = await pool.execute(
