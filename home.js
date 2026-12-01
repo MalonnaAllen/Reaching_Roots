@@ -49,6 +49,19 @@ function escapeHtml(value) {
   );
 }
 
+function renderAttendeeTooltip(attendees, singularLabel, pluralLabel) {
+  const names = (Array.isArray(attendees) ? attendees : []).filter(
+    (name) => typeof name === "string" && name.trim(),
+  );
+  const countLabel = `${names.length} ${
+    names.length === 1 ? singularLabel : pluralLabel
+  }`;
+  if (names.length === 0) return escapeHtml(countLabel);
+
+  const accessibleLabel = `${countLabel}. Impacted attendees: ${names.join(", ")}`;
+  return `<span class="attendee-count" tabindex="0" aria-label="${escapeHtml(accessibleLabel)}">${escapeHtml(countLabel)}<span class="attendee-tooltip" role="tooltip">${names.map(escapeHtml).join("<br>")}</span></span>`;
+}
+
 async function readJsonResponse(response, fallbackMessage) {
   const result = await response.json();
   if (!response.ok) {
@@ -121,6 +134,13 @@ function renderEvents() {
 }
 
 function renderSuggestions(suggestions) {
+  const suggestionDetailsUnavailable =
+    suggestions.locations.some(
+      (location) =>
+        !Array.isArray(location.contributingAttendees) ||
+        !Array.isArray(location.agePriorityAttendees) ||
+        typeof location.keyFactor !== "string",
+    ) || suggestions.dates.some((date) => typeof date.keyFactor !== "string");
   scheduleSuggestions.innerHTML = `
     <p class="eyebrow">Suggested dates</p>
     <div class="suggestion-list">
@@ -132,6 +152,7 @@ function renderSuggestions(suggestions) {
                 <input type="radio" name="eventDate" value="${escapeHtml(date.date)}" />
                 <span>
                   <strong>${escapeHtml(date.date)}</strong>
+                  <strong class="suggestion-factor">Key Factor: ${escapeHtml(typeof date.keyFactor === "string" ? date.keyFactor : "Participant Availability")}</strong>
                   <small>${escapeHtml(date.explanation)}</small>
                 </span>
               </label>`,
@@ -139,23 +160,58 @@ function renderSuggestions(suggestions) {
           .join("") || "<p>No available dates were found in this month.</p>"
       }
     </div>
+    <p class="suggestion-note">
+      Available dates are shown in calendar order, not ranked by a date score.
+    </p>
     <p class="eyebrow">Suggested locations</p>
     <div class="suggestion-list">
       ${
         suggestions.locations
-          .map(
-            (location) =>
-              `<label>
+          .map((location) => {
+            const contributingAttendees = Array.isArray(
+              location.contributingAttendees,
+            )
+              ? location.contributingAttendees
+              : [];
+            const agePriorityAttendees = Array.isArray(
+              location.agePriorityAttendees,
+            )
+              ? location.agePriorityAttendees
+              : [];
+            const contributingExplanation = contributingAttendees.length
+              ? ` This score includes ${renderAttendeeTooltip(contributingAttendees, "participant", "participants")} with known locations.`
+              : "";
+            const agePriorityExplanation = agePriorityAttendees.length
+              ? ` A small age priority is applied to ${renderAttendeeTooltip(agePriorityAttendees, "older participant", "older participants")}.`
+              : "";
+            const locationKeyFactor =
+              typeof location.keyFactor === "string"
+                ? location.keyFactor
+                : typeof location.explanation === "string" &&
+                    location.explanation.includes(
+                      "No participant location data.",
+                    )
+                  ? "General Location Suggestion"
+                  : "Participant Travel Distance";
+            return `<label>
                 <input type="radio" name="locationId" value="${escapeHtml(location.id)}" required />
                 <span>
                   <strong>${escapeHtml(location.city)}, ${escapeHtml(location.state)}</strong>
-                  <small>${escapeHtml(location.explanation)}</small>
+                  <strong class="suggestion-factor">
+                    Key Factor: ${escapeHtml(locationKeyFactor)}
+                  </strong>
+                  <small>${escapeHtml(location.explanation)}${contributingExplanation}${agePriorityExplanation}</small>
                 </span>
-              </label>`,
-          )
+              </label>`;
+          })
           .join("") || "<p>No participant locations are available yet.</p>"
       }
     </div>
+    ${
+      suggestionDetailsUnavailable
+        ? '<p class="suggestion-note">Some suggestion details are missing from the server response. Restart the app to load the updated suggestions.</p>'
+        : ""
+    }
   `;
 }
 
@@ -221,7 +277,7 @@ async function loadSuggestions() {
 async function loadEvents() {
   if (!userId) {
     document.querySelector("#enroll-status").textContent =
-      "Log in before viewing or joining events.";
+      "Login before viewing or joining events.";
     return;
   }
 

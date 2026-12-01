@@ -109,7 +109,8 @@ async function getEventSuggestions(req, res, next) {
       return;
     }
     const [participants] = await pool.execute(
-      `SELECT u.BIRTHDAY AS birthday, ua.unavailable_date AS unavailable,
+      `SELECT u.id AS userId, u.FIRSTNAME AS firstName, u.LASTNAME AS lastName,
+              u.BIRTHDAY AS birthday, ua.unavailable_date AS unavailable,
               l.LATTITUDE AS latitude, l.LONGITUDE AS longitude
        FROM event_participants ep
        JOIN users u ON u.id = ep.user_id
@@ -121,15 +122,27 @@ async function getEventSuggestions(req, res, next) {
     const [locations] = await pool.execute(
       "SELECT id, CITY AS city, STATE AS state, LATTITUDE AS latitude, LONGITUDE AS longitude FROM location",
     );
-    const locatedParticipants = participants.filter(
+    const uniqueParticipants = [
+      ...new Map(
+        participants.map((participant) => [participant.userId, participant]),
+      ).values(),
+    ];
+    const locatedParticipants = uniqueParticipants.filter(
       (participant) =>
         participant.latitude !== null && participant.longitude !== null,
     );
+    const agePriorityParticipants = locatedParticipants.filter(
+      (participant) => getAge(participant.birthday) > 50,
+    );
+    const participantNames = locatedParticipants.map((participant) =>
+      [participant.firstName, participant.lastName].filter(Boolean).join(" "),
+    );
+    const agePriorityAttendeeNames = agePriorityParticipants.map(
+      (participant) =>
+        [participant.firstName, participant.lastName].filter(Boolean).join(" "),
+    );
     const locationSuggestions = locations
       .map((candidate) => {
-        const olderParticipantCount = locatedParticipants.filter(
-          (participant) => getAge(participant.birthday) > 50,
-        ).length;
         const score = locatedParticipants.reduce((total, participant) => {
           const age = getAge(participant.birthday);
           const ageWeight = 1 + Math.max(0, age - 50) / 500;
@@ -149,10 +162,16 @@ async function getEventSuggestions(req, res, next) {
           city: displayCityName(candidate.city),
           state: candidate.state,
           score: Math.round(score * 100) / 100,
+          keyFactor:
+            locatedParticipants.length === 0
+              ? "General Suggestion — No participant location data."
+              : "Participant Travel Distance",
+          contributingAttendees: participantNames,
+          agePriorityAttendees: agePriorityAttendeeNames,
           explanation:
             locatedParticipants.length === 0
-              ? "No participant location data is available yet, so this is a general location suggestion."
-              : `This location has the lowest weighted travel-distance score across ${locatedParticipants.length} participant${locatedParticipants.length === 1 ? "" : "s"}${olderParticipantCount ? `, with a small priority applied to ${olderParticipantCount} older participant${olderParticipantCount === 1 ? "" : "s"}` : ""}.`,
+              ? "No participant location data is available yet, this is a general location suggestion."
+              : "This location has the lowest weighted travel-distance score.",
         };
       })
       .sort((left, right) => left.score - right.score)
@@ -168,10 +187,11 @@ async function getEventSuggestions(req, res, next) {
       .slice(0, 3)
       .map((date) => ({
         date,
+        keyFactor: "Participant Availability",
         explanation:
           unavailableDates.size === 0
-            ? `This date is within the selected month and no participant has marked it as unavailable.`
-            : `This date is within the selected month and does not overlap any of the ${unavailableDates.size} unavailable date${unavailableDates.size === 1 ? "" : "s"} provided by participants.`,
+            ? "No participant has marked a date in this month as unavailable."
+            : `This date does not overlap any of the ${unavailableDates.size} unavailable date${unavailableDates.size === 1 ? "" : "s"} provided by participants.`,
       }));
     res.json({locations: locationSuggestions, dates: dateSuggestions});
   } catch (error) {

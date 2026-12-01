@@ -616,6 +616,52 @@ a:hover {
   line-height: 1.35;
 }
 
+.suggestion-list .suggestion-factor {
+  color: var(--green-dark);
+  font-size: 0.75rem;
+  letter-spacing: 0.03em;
+}
+
+.suggestion-note {
+  margin: -0.5rem 0 1rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.attendee-count {
+  position: relative;
+  display: inline-block;
+  border-bottom: 1px dotted currentColor;
+  cursor: help;
+  font-weight: 700;
+}
+
+.attendee-tooltip {
+  position: absolute;
+  z-index: 5;
+  bottom: calc(100% + 0.45rem);
+  left: 50%;
+  display: none;
+  width: max-content;
+  max-width: min(18rem, 75vw);
+  padding: 0.55rem 0.7rem;
+  transform: translateX(-50%);
+  border-radius: 0.35rem;
+  color: var(--white);
+  background: var(--ink);
+  box-shadow: 0 0.5rem 1rem rgba(36, 53, 44, 0.2);
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.45;
+  text-align: left;
+  white-space: normal;
+}
+
+.attendee-count:hover .attendee-tooltip,
+.attendee-count:focus .attendee-tooltip {
+  display: block;
+}
+
 .suggestion-list label:hover {
   border-color: var(--green);
 }
