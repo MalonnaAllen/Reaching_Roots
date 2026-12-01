@@ -90,7 +90,7 @@ function renderEvents() {
           <p>${escapeHtml(event.location || "Location will be determined later.")}</p>
           <div class="event-meta">
             <span class="host-line">Hosted by ${escapeHtml(host || "Reaching Roots member")}</span>
-            <span class="host-line">Attendees enrolled: ${escapeHtml(event.attendees || "None yet")}</span>
+            <span class="host-line">Attendees Enrolled: ${escapeHtml(event.attendees || "None yet")}</span>
           </div>
           ${
             event.userIsHost
